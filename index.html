@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>FORESIGHT OS · Oryun Advisory</title>
+<style>*{margin:0;padding:0;box-sizing:border-box}body{background:#080809;overflow:hidden}</style>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const {useState}=React;
+
+const GEOS=[{id:"sg",label:"Singapore",flag:"🇸🇬"},{id:"in",label:"India",flag:"🇮🇳"},{id:"id",label:"Indonesia",flag:"🇮🇩"},{id:"au",label:"Australia",flag:"🇦🇺"},{id:"my",label:"Malaysia",flag:"🇲🇾"},{id:"th",label:"Thailand",flag:"🇹🇭"}];
+const CATS=[{id:"all",label:"All Categories"},{id:"beauty",label:"Beauty & Wellness"},{id:"food",label:"Food & Beverage"},{id:"retail",label:"Retail & Commerce"},{id:"finance",label:"Financial Services"},{id:"travel",label:"Travel & Hospitality"},{id:"tech",label:"Technology & AI"}];
+const MODS=[{id:"signals",label:"Signal Stream",icon:"◈"},{id:"radar",label:"Futures Radar",icon:"◎"},{id:"index",label:"Cultural Index",icon:"◆"},{id:"brief",label:"Category Brief",icon:"✦"},{id:"search",label:"Search Intel",icon:"⊕"},{id:"method",label:"Methodology",icon:"◉"}];
+
+const G="#C9A84C",T="#2EC4B6",R="#E05C3A",V="#7B5EA7",B="#4FC3F7";
+const BG="#080809",SRF="#0F0F12",CRD="#141418",BDR="rgba(201,168,76,.13)",BDB="rgba(201,168,76,.28)";
+const MST="#80808E",CHK="#D0D0DC",WHT="#F0F0F5";
+const SF="Georgia,'Times New Roman',serif",MN="'IBM Plex Mono',Consolas,monospace";
+const NOW=new Date(),DL=NOW.toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"}).toUpperCase(),TL=NOW.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+const s={card:{background:CRD,border:`1px solid ${BDR}`},cardB:{background:CRD,border:`1px solid ${BDB}`},row:{display:"flex",alignItems:"center"},col:{display:"flex",flexDirection:"column"},g2:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:2},g3:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:2},label:{fontFamily:MN,fontSize:8,letterSpacing:".2em",textTransform:"uppercase"},anim:(i=0)=>({animation:`fo-up .35s ease ${i*.06}s both`})};
+
+async function ai(sys,usr,tok=1200){
+  const key=window._AKEY||"";
+  if(!key)throw new Error("No API key set.");
+  const r=await fetch("https://api.anthropic.com/v1/messages",{
+    method:"POST",
+    headers:{
+      "Content-Type":"application/json",
+      "x-api-key":key,
+      "anthropic-version":"2023-06-01",
+      "anthropic-dangerous-allow-browser":"true"
+    },
+    body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:tok,system:sys,messages:[{role:"user",content:usr}]})
+  });
+  const d=await r.json();
+  if(d.error)throw new Error(d.error.message||"API error");
+  return d.content?.[0]?.text||"";
+}
+async function aiJ(sys,usr,tok=1200){const t=await ai(sys,usr,tok);try{return JSON.parse(t.replace(/```json|```/g,"").trim())}catch{return null}}
+function parseJ(raw){try{const a=raw.indexOf("{"),b=raw.lastIndexOf("}");if(a>-1&&b>-1)return JSON.parse(raw.slice(a,b+1))}catch{}return null}
+
+// ── Live Data Fetchers ─────────────────────────────────────────────────────────
+const PX="https://api.allorigins.win/raw?url=";
+const NKEY=window._NKEY||"";
+const WBC={sg:"SGP",in:"IND",id:"IDN",au:"AUS",my:"MYS",th:"THA"};
+const RSB={sg:"singapore",in:"india",id:"indonesia",au:"australia",my:"malaysia",th:"Thailand"};
+const WKC={sg:"SG",in:"IN",id:"ID",au:"AU",my:"MY",th:"TH"};
+
+async function pj(url,ms=8000){try{const r=await fetch(url,{signal:AbortSignal.timeout(ms)});return JSON.parse(await r.text());}catch{return null;}}
+async function ppj(url,ms=10000){try{const r=await fetch(PX+encodeURIComponent(url),{signal:AbortSignal.timeout(ms)});return JSON.parse(await r.text());}catch{return null;}}
+
+async function fNews(gids,kw){
+  const r=await Promise.all(GEOS.filter(g=>gids.includes(g.id)).map(async g=>{
+    const d=await ppj(`https://newsapi.org/v2/everything?q=${encodeURIComponent(kw+" "+g.label)}&language=en&sortBy=publishedAt&pageSize=6&apiKey=${NKEY}`);
+    return d?.status==="ok"&&d.articles?.length?{geo:g.label,src:"NewsAPI",items:d.articles.map(a=>({t:a.title||"",s:a.source?.name||"",d:a.publishedAt?.slice(0,10)||"",desc:(a.description||"").slice(0,100)}))}:null;
+  }));
+  return r.filter(Boolean);
+}
+
+async function fGDELT(kw,geoStr){
+  const d=await ppj(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(kw+" "+geoStr)}&mode=artlist&maxrecords=10&format=json`);
+  return (d?.articles||[]).map(a=>({t:a.title||"",domain:a.domain||"",d:(a.seendate||"").slice(0,8)}));
+}
+
+async function fReddit(gids){
+  const r=await Promise.all(GEOS.filter(g=>gids.includes(g.id)&&RSB[g.id]).map(async g=>{
+    const d=await ppj(`https://www.reddit.com/r/${RSB[g.id]}/hot.json?limit=10`);
+    const posts=(d?.data?.children||[]).map(p=>p.data?.title).filter(Boolean).slice(0,8);
+    return posts.length?{geo:g.label,posts}:null;
+  }));
+  return r.filter(Boolean);
+}
+
+async function fWiki(gids){
+  const n=new Date(),y=n.getFullYear(),mo=String(n.getMonth()+1).padStart(2,"0"),dy=String(Math.max(n.getDate()-1,1)).padStart(2,"0");
+  const r=await Promise.all(GEOS.filter(g=>gids.includes(g.id)&&WKC[g.id]).map(async g=>{
+    const d=await pj(`https://wikimedia.org/api/rest_v1/metrics/pageviews/top-per-country/${WKC[g.id]}/all-access/${y}/${mo}/${dy}`);
+    const pages=(d?.items?.[0]?.articles||[]).slice(0,12).map(a=>a.article.replace(/_/g," "));
+    return pages.length?{geo:g.label,pages}:null;
+  }));
+  return r.filter(Boolean);
+}
+
+async function fWB(gid){
+  const wc=WBC[gid];if(!wc)return null;
+  const [c,g]=await Promise.all([
+    pj(`https://api.worldbank.org/v2/country/${wc}/indicator/NE.CON.PRVT.KD.ZG?format=json&mrv=2`),
+    pj(`https://api.worldbank.org/v2/country/${wc}/indicator/NY.GDP.MKTP.KD.ZG?format=json&mrv=2`)
+  ]);
+  const cv=c?.[1]?.[0]?.value,gv=g?.[1]?.[0]?.value;
+  return (cv!=null||gv!=null)?{cons:cv!=null?+cv.toFixed(1):null,gdp:gv!=null?+gv.toFixed(1):null,yr:c?.[1]?.[0]?.date||""}:null;
+}
+
+async function fGTrends(gid){
+  const gc=WKC[gid]||"SG";
+  try{
+    const r=await fetch(PX+encodeURIComponent(`https://trends.google.com/trends/api/dailytrends?hl=en-US&tz=0&geo=${gc}&ns=15`),{signal:AbortSignal.timeout(8000)});
+    const txt=await r.text();
+    const json=JSON.parse(txt.replace(/^\)\]\}',?\n/,"").trim());
+    const terms=[];
+    for(const day of (json?.default?.trendingSearchesDays||[])){
+      for(const ts of (day.trendingSearches||[]))terms.push({title:ts.title?.query||"",traffic:ts.formattedTraffic||""});
+      if(terms.length>=20)break;
+    }
+    return terms.slice(0,20);
+  }catch{return null;}
+}
+
+// ── UI Primitives ──────────────────────────────────────────────────────────────
+function Sp({n=16}){return <div style={{width:n,height:n,borderRadius:"50%",border:`2px solid ${BDR}`,borderTopColor:G,animation:"fo-spin .8s linear infinite",flexShrink:0}}/>}
+function Tag({col,children}){
+  const cs={[T]:{c:T,bg:"rgba(46,196,182,.07)",bd:"rgba(46,196,182,.35)"},[G]:{c:G,bg:"rgba(201,168,76,.07)",bd:"rgba(201,168,76,.35)"},[V]:{c:V,bg:"rgba(123,94,167,.07)",bd:"rgba(123,94,167,.35)"},[R]:{c:R,bg:"rgba(224,92,58,.07)",bd:"rgba(224,92,58,.35)"},[B]:{c:B,bg:"rgba(79,195,247,.06)",bd:"rgba(79,195,247,.3)"}};
+  const x=cs[col]||{c:MST,bg:"rgba(128,128,142,.05)",bd:"rgba(128,128,142,.3)"};
+  return <span style={{...s.label,fontSize:8,padding:"2px 7px",border:`1px solid ${x.bd}`,color:x.c,background:x.bg,marginRight:4}}>{children}</span>;
+}
+function Err({msg}){return <div style={{background:"rgba(224,92,58,.08)",border:"1px solid rgba(224,92,58,.3)",padding:"12px 16px",fontSize:11,color:R,fontFamily:MN,marginTop:8}}>⚠ {msg}</div>}
+function PH({title,meta}){return <div style={{...s.row,justifyContent:"space-between",marginBottom:20,paddingBottom:14,borderBottom:`1px solid ${BDR}`}}><div style={{fontFamily:SF,fontSize:20,fontWeight:700,color:WHT}}>{title}</div><div style={{...s.label,color:MST}}>{meta}</div></div>}
+function Empty({m}){return <div style={{...s.col,alignItems:"center",justifyContent:"center",padding:"80px 20px",gap:12}}><div style={{fontSize:42,opacity:.2}}>{m.icon}</div><div style={{fontFamily:SF,fontSize:20,color:MST,fontWeight:700}}>{m.label}</div><div style={{fontSize:11,color:"#606070",textAlign:"center",maxWidth:360,lineHeight:1.75,fontFamily:MN}}>Select filters and hit <strong style={{color:G}}>RUN ANALYSIS</strong></div></div>}
+function Bar({val,col,h=3}){return <div style={{height:h,background:"#252530",marginBottom:8}}><div style={{height:"100%",width:`${Math.min(val,100)}%`,background:col,transition:"width 1.2s ease"}}/></div>}
+function SecHead({label,col=G}){return <div style={{...s.label,color:col,margin:"18px 0 10px",paddingBottom:5,borderBottom:`1px solid ${BDR}`}}>{label}</div>}
+function DivePanel({open,loading,txt,accent=G}){
+  if(!open)return null;
+  return <div style={{background:SRF,borderTop:`1px solid ${BDR}`,padding:"16px 20px"}}>
+    {loading?<div style={{...s.row,gap:8,color:MST,fontSize:11,fontFamily:MN}}><Sp n={14}/>Generating analysis…</div>
+      :<><div style={{...s.label,color:accent,marginBottom:14}}>DEEP DIVE</div>
+        <div style={{borderLeft:`2px solid ${accent}44`,paddingLeft:16}}>
+          {txt.split("\n\n").filter(Boolean).map((p,j)=><p key={j} style={{fontFamily:SF,fontSize:12.5,color:CHK,lineHeight:1.85,marginBottom:14}}>{p.trim()}</p>)}
+        </div></>}
+  </div>;
+}
+function DiveBtn({open,onClick}){return <button onClick={onClick} style={{background:"none",border:"none",cursor:"pointer",color:G,fontSize:9,letterSpacing:".1em",textTransform:"uppercase",fontFamily:MN,flexShrink:0}}>{open?"▲ CLOSE":"→ DEEP DIVE"}</button>}
+
+// ── Live Data Display ──────────────────────────────────────────────────────────
+function SourceBadges({sources}){
+  // sources = [{name, live, count}]
+  return <div style={{...s.row,flexWrap:"wrap",gap:4,marginBottom:14}}>
+    {sources.map((src,i)=>(
+      <div key={i} style={{...s.row,gap:5,padding:"5px 10px",...s.card,borderColor:src.live?"rgba(46,196,182,.3)":BDR}}>
+        <div style={{width:5,height:5,borderRadius:"50%",background:src.live?T:MST,boxShadow:src.live?`0 0 6px ${T}`:"none",flexShrink:0}}/>
+        <span style={{fontFamily:MN,fontSize:7.5,letterSpacing:".1em",color:src.live?T:MST}}>{src.name}{src.live&&src.count?` · ${src.count}`:""}</span>
+      </div>
+    ))}
+  </div>;
+}
+
+function RawPanel({label,children,accent=T}){
+  const [open,setOpen]=useState(false);
+  return <div style={{marginBottom:12}}>
+    <button onClick={()=>setOpen(o=>!o)} style={{background:"none",border:`1px solid rgba(46,196,182,.2)`,color:accent,fontFamily:MN,fontSize:7.5,letterSpacing:".12em",textTransform:"uppercase",cursor:"pointer",padding:"3px 10px"}}>{open?"▲ HIDE":` ◈ ${label}`}</button>
+    {open&&<div style={{...s.card,borderColor:"rgba(46,196,182,.15)",padding:"12px 14px",marginTop:4}}>{children}</div>}
+  </div>;
+}
+
+// ── Signal Stream ──────────────────────────────────────────────────────────────
+function SigCard({sig,i}){
+  const [open,setOpen]=useState(false),[txt,setTxt]=useState(""),[ld,setLd]=useState(false);
+  const hc=sig.horizon==="now"?T:sig.horizon==="emerging"?G:V;
+  const vel=sig.velocity==="high"?5:sig.velocity==="medium"?3:1;
+  const dive=async()=>{if(txt){setOpen(o=>!o);return;}setOpen(true);setLd(true);const r=await ai("Senior analyst. 3 plain prose paragraphs only.",`Deep-dive: "${sig.title}" in ${sig.geo}. P1: Brand implications. P2: Underlying drivers. P3: Two strategic actions.`);setTxt(r);setLd(false)};
+  return <div style={{...s.card,...s.anim(i),marginBottom:2}}>
+    <div style={{padding:"14px 18px"}}>
+      <div style={{...s.row,justifyContent:"space-between",gap:12,marginBottom:8}}>
+        <div style={{fontFamily:SF,fontSize:14,fontWeight:700,color:WHT,lineHeight:1.3,flex:1}}>{sig.title}</div>
+        <div><Tag col={hc}>{sig.horizon}</Tag><Tag col={MST}>{sig.geo}</Tag></div>
+      </div>
+      <div style={{fontFamily:SF,fontSize:12,color:MST,lineHeight:1.75,marginBottom:10}}>{sig.summary}</div>
+      <div style={{...s.row,gap:14,fontSize:9,color:MST}}>
+        <span style={{fontFamily:MN}}>{sig.source}{sig.publishedAt?` · ${sig.publishedAt}`:""}</span>
+        <div style={{...s.row,gap:3,marginLeft:"auto"}}>{[1,2,3,4,5].map(j=><div key={j} style={{width:14,height:4,background:j<=vel?hc:"#252530"}}/>)}</div>
+        <DiveBtn open={open} onClick={dive}/>
+      </div>
+    </div>
+    <DivePanel open={open} loading={ld} txt={txt} accent={hc}/>
+  </div>;
+}
+
+function SigPage({geoLabels,ran,loading,data,error,_live}){
+  if(!ran&&!loading)return <Empty m={MODS[0]}/>;
+  if(loading)return <div style={{padding:"28px 0"}}>
+    <div style={{...s.row,gap:10,fontSize:11,color:MST,fontFamily:MN,marginBottom:8}}><Sp/>Fetching from NewsAPI · GDELT · Reddit…</div>
+    <div style={{...s.label,color:"#404050",paddingLeft:26}}>Running in parallel · synthesising with Claude…</div>
+  </div>;
+  if(error)return <Err msg={error}/>;
+  const live=_live||{};
+  return <>
+    <PH title="Signal Stream" meta={`${data.length} signals · ${geoLabels}`}/>
+    <SourceBadges sources={[
+      {name:"NewsAPI",live:live.news?.length>0,count:live.news?.reduce((a,r)=>a+r.items.length,0)+" articles"},
+      {name:"GDELT",live:live.gdelt?.length>0,count:live.gdelt?.length+" events"},
+      {name:"Reddit",live:live.reddit?.length>0,count:live.reddit?.reduce((a,r)=>a+r.posts.length,0)+" posts"},
+    ]}/>
+    {live.news?.length>0&&<RawPanel label={`NEWSAPI — ${live.news.reduce((a,r)=>a+r.items.length,0)} articles ingested`}>
+      {live.news.map(({geo,items},gi)=><div key={gi} style={{marginBottom:6}}>
+        <div style={{...s.label,color:T,marginBottom:4}}>{geo}</div>
+        {items.map((a,i)=><div key={i} style={{fontFamily:SF,fontSize:10.5,color:CHK,lineHeight:1.5,paddingLeft:8,borderLeft:`1px solid rgba(46,196,182,.2)`,marginBottom:3}}>{a.t} <span style={{fontFamily:MN,fontSize:7.5,color:MST}}>· {a.s} · {a.d}</span></div>)}
+      </div>)}
+    </RawPanel>}
+    {live.reddit?.length>0&&<RawPanel label={`REDDIT HOT POSTS — ${live.reddit.reduce((a,r)=>a+r.posts.length,0)} posts`}>
+      {live.reddit.map(({geo,posts},gi)=><div key={gi} style={{marginBottom:gi<live.reddit.length-1?10:0}}>
+        <div style={{...s.label,color:T,marginBottom:6}}>{geo}</div>
+        <div style={{display:"flex",flexWrap:"wrap",gap:3}}>{posts.map((p,i)=><div key={i} style={{fontFamily:MN,fontSize:8,padding:"2px 7px",background:"rgba(46,196,182,.05)",border:"1px solid rgba(46,196,182,.15)",color:CHK}}>{p}</div>)}</div>
+      </div>)}
+    </RawPanel>}
+    {data.map((sig,i)=><SigCard key={i} sig={sig} i={i}/>)}
+  </>;
+}
+
+// ── Futures Radar ──────────────────────────────────────────────────────────────
+function RadarPage({geoLabels,ran,loading,data,error,_live}){
+  if(!ran&&!loading)return <Empty m={MODS[1]}/>;
+  if(loading)return <div style={{padding:"28px 0"}}>
+    <div style={{...s.row,gap:10,fontSize:11,color:MST,fontFamily:MN,marginBottom:8}}><Sp/>Fetching NewsAPI · GDELT for horizon signals…</div>
+  </div>;
+  if(error)return <Err msg={error}/>;
+  const live=_live||{};
+  const hm={now:{label:"Now · 0–6 Months",c:T},emerging:{label:"Emerging · 6–24 Months",c:G},futures:{label:"Futures · 2–5 Years",c:V}};
+  return <>
+    <PH title="Futures Radar" meta={`${data.length} signals · ${geoLabels}`}/>
+    <SourceBadges sources={[
+      {name:"NewsAPI",live:live.news?.length>0,count:live.news?.reduce((a,r)=>a+r.items.length,0)+" articles"},
+      {name:"GDELT",live:live.gdelt?.length>0,count:live.gdelt?.length+" events"},
+    ]}/>
+    {["now","emerging","futures"].map(h=>{
+      const items=data.filter(r=>r.horizon===h);if(!items.length)return null;
+      const {label,c}=hm[h];
+      return <div key={h} style={{marginBottom:28}}>
+        <div style={{fontFamily:SF,fontSize:13,fontWeight:700,color:c,marginBottom:10,...s.row,gap:8}}>
+          <span style={{width:7,height:7,borderRadius:"50%",background:c,display:"inline-block",boxShadow:`0 0 8px ${c}`}}/>
+          {label} <span style={{...s.label,padding:"2px 8px",border:`1px solid ${BDR}`,color:MST}}>{items.length}</span>
+        </div>
+        {items.map((item,i)=><div key={i} style={{...s.card,...s.anim(i),padding:"14px 18px",display:"flex",gap:14,marginBottom:2}}>
+          <div style={{...s.label,padding:"4px 10px",border:`1px solid ${c}55`,color:c,background:`${c}0D`,flexShrink:0,alignSelf:"flex-start"}}>{item.horizonLabel||h}</div>
+          <div><div style={{fontFamily:SF,fontSize:14,fontWeight:700,color:WHT,marginBottom:5}}>{item.title}</div><div style={{fontFamily:SF,fontSize:12,color:MST,lineHeight:1.7}}>{item.description}</div></div>
+        </div>)}
+      </div>;
+    })}
+  </>;
+}
+
+// ── Cultural Index ─────────────────────────────────────────────────────────────
+function IdxCard({item,i,geo}){
+  const [open,setOpen]=useState(false),[txt,setTxt]=useState(""),[ld,setLd]=useState(false);
+  const cols=[T,G,V,R,T,G,V,R,T,G];const c=cols[i%10];
+  const dive=async()=>{if(txt){setOpen(o=>!o);return;}setOpen(true);setLd(true);const r=await ai("Senior cultural analyst. 3 plain prose paragraphs only.",`Cultural force in ${geo}: "${item.name}" — score ${item.score}/100, momentum ${item.trend>0?"+"+item.trend:item.trend}pts.\nP1: Consumer meaning. P2: Underlying drivers. P3: Two brand implications.`);setTxt(r);setLd(false)};
+  return <div style={{...s.card,...s.anim(i)}}>
+    <div style={{padding:"18px 20px 14px"}}>
+      <div style={{...s.row,justifyContent:"space-between",gap:12,marginBottom:10}}>
+        <div><div style={{...s.label,color:MST,marginBottom:6}}>Force {String(i+1).padStart(2,"0")}</div><div style={{fontFamily:SF,fontSize:15,color:WHT,fontWeight:700,lineHeight:1.25}}>{item.name}</div></div>
+        <div style={{fontFamily:SF,fontSize:38,fontWeight:700,color:c,lineHeight:1,flexShrink:0}}>{item.score}</div>
+      </div>
+      <Bar val={item.score} col={c}/>
+      {item.description&&<div style={{fontFamily:SF,fontSize:12,color:MST,lineHeight:1.7,marginBottom:10}}>{item.description}</div>}
+      <div style={{...s.row,justifyContent:"space-between"}}>
+        <div style={{fontSize:10,color:item.trend>0?T:R,fontFamily:MN}}>{item.trend>0?`▲ +${item.trend}`:`▼ ${item.trend}`} pts · {item.note}</div>
+        <DiveBtn open={open} onClick={dive}/>
+      </div>
+    </div>
+    <DivePanel open={open} loading={ld} txt={txt} accent={c}/>
+  </div>;
+}
+
+function IdxPage({geoLabels,ran,loading,data,error,_live}){
+  if(!ran&&!loading)return <Empty m={MODS[2]}/>;
+  if(loading)return <div style={{padding:"28px 0"}}>
+    <div style={{...s.row,gap:10,fontSize:11,color:MST,fontFamily:MN,marginBottom:8}}><Sp/>Fetching Wikipedia trending · World Bank macro data…</div>
+    <div style={{...s.label,color:"#404050",paddingLeft:26}}>Scoring cultural forces with Claude…</div>
+  </div>;
+  if(error)return <Err msg={error}/>;
+  const live=_live||{};
+  return <>
+    <PH title="Cultural Index" meta={`${data.length} forces · ${geoLabels}`}/>
+    <SourceBadges sources={[
+      {name:"Wikipedia Trending",live:live.wiki?.length>0,count:live.wiki?.[0]?.pages?.length+" pages"},
+      {name:"World Bank",live:!!live.wb,count:live.wb?`GDP ${live.wb.gdp>0?"+":""}${live.wb.gdp}% · ${live.wb.yr}`:""},
+    ]}/>
+    {live.wiki?.length>0&&<RawPanel label={`WIKIPEDIA TOP PAGES — ${live.wiki[0]?.geo} — ${live.wiki[0]?.pages?.length} entries`}>
+      <div style={{display:"flex",flexWrap:"wrap",gap:3}}>
+        {live.wiki[0]?.pages?.map((p,i)=><div key={i} style={{fontFamily:MN,fontSize:7.5,padding:"2px 7px",background:"rgba(46,196,182,.05)",border:"1px solid rgba(46,196,182,.15)",color:CHK}}>{p}</div>)}
+      </div>
+    </RawPanel>}
+    <div style={s.g2}>{data.map((item,i)=><IdxCard key={i} item={item} i={i} geo={geoLabels}/>)}</div>
+  </>;
+}
+
+// ── Category Brief ─────────────────────────────────────────────────────────────
+function BTCard({t,i,geo,cat}){
+  const [open,setOpen]=useState(false),[txt,setTxt]=useState(""),[ld,setLd]=useState(false);
+  const hc=t.horizon==="now"?T:t.horizon==="emerging"?G:V;
+  const vel=t.velocity==="high"?5:t.velocity==="medium"?3:1;
+  const dive=async()=>{if(txt){setOpen(o=>!o);return;}setOpen(true);setLd(true);const r=await ai("Senior category analyst. 3 plain prose paragraphs only.",`Trend "${t.name}" in ${cat} for ${geo}.\nP1: Consumer behaviours. P2: Competitive winners. P3: Three 90-day brand actions.`);setTxt(r);setLd(false)};
+  return <div style={{...s.card,...s.anim(i),marginBottom:2}}>
+    <div style={{padding:"14px 18px"}}>
+      <div style={{...s.row,justifyContent:"space-between",gap:12,marginBottom:8}}>
+        <div style={{fontFamily:SF,fontSize:14,fontWeight:700,color:WHT,flex:1}}>{t.name}</div>
+        <Tag col={hc}>{t.horizon}</Tag>
+      </div>
+      <div style={{fontFamily:SF,fontSize:12,color:MST,lineHeight:1.75,marginBottom:10}}>{t.summary}</div>
+      <div style={{...s.row,gap:12,fontSize:9}}>
+        {t.brandExample&&<span style={{color:"#606075",fontFamily:MN}}>eg. {t.brandExample}</span>}
+        <div style={{...s.row,gap:3,marginLeft:"auto"}}>{[1,2,3,4,5].map(j=><div key={j} style={{width:14,height:4,background:j<=vel?hc:"#252530"}}/>)}</div>
+        <DiveBtn open={open} onClick={dive}/>
+      </div>
+    </div>
+    <DivePanel open={open} loading={ld} txt={txt} accent={hc}/>
+  </div>;
+}
+
+function BriefPage({geoLabel,catLabel,ran,loading,data,error}){
+  if(!ran&&!loading)return <Empty m={MODS[3]}/>;
+  if(loading)return <div style={{padding:"28px 0"}}>
+    <div style={{...s.row,gap:10,fontSize:11,color:MST,fontFamily:MN,marginBottom:8}}><Sp/>Fetching NewsAPI · Reddit for {geoLabel}…</div>
+    <div style={{...s.label,color:"#404050",paddingLeft:26}}>Building category brief with Claude…</div>
+  </div>;
+  if(error)return <Err msg={error}/>;if(!data)return <Err msg="No data — retry."/>;
+  const mc=data.maturity==="nascent"?V:data.maturity==="growing"?T:data.maturity==="mainstream"?G:R;
+  const sc=data.sentimentScore>=65?T:data.sentimentScore>=45?G:R;
+  const mw={nascent:25,growing:50,mainstream:75,saturated:100};
+  const live=data._live||{};
+  return <>
+    <PH title="Category Brief" meta={`${catLabel} · ${geoLabel} · ${DL}`}/>
+    <SourceBadges sources={[
+      {name:"NewsAPI",live:live.news?.length>0,count:live.news?.[0]?.items?.length+" articles"},
+      {name:"Reddit",live:live.reddit?.length>0,count:live.reddit?.[0]?.posts?.length+" posts"},
+    ]}/>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 180px",gap:2,marginBottom:2}}>
+      <div style={{...s.cardB,padding:"18px 20px"}}>
+        <SecHead label="Category Pulse"/>
+        <div style={{fontFamily:SF,fontSize:13,color:CHK,lineHeight:1.8}}>{data.pulse}</div>
+        {data.keyTension&&<div style={{marginTop:12,paddingTop:12,borderTop:`1px solid ${BDR}`,fontFamily:SF,fontSize:11.5,color:MST,lineHeight:1.7,fontStyle:"italic"}}>
+          <span style={{...s.label,color:R,fontStyle:"normal",marginRight:8}}>TENSION</span>{data.keyTension}
+        </div>}
+      </div>
+      <div style={{...s.col,gap:2}}>
+        <div style={{...s.card,padding:"14px 16px",flex:1}}>
+          <div style={{...s.label,color:MST,marginBottom:8}}>MATURITY</div>
+          <div style={{fontFamily:SF,fontSize:15,fontWeight:700,color:mc,textTransform:"capitalize",marginBottom:6}}>{data.maturity}</div>
+          <Bar val={mw[data.maturity]||50} col={mc}/>
+        </div>
+        <div style={{...s.card,padding:"14px 16px",flex:1}}>
+          <div style={{...s.label,color:MST,marginBottom:8}}>SENTIMENT</div>
+          <div style={{fontFamily:SF,fontSize:26,fontWeight:700,color:sc,lineHeight:1}}>{data.sentimentScore}<span style={{fontSize:12,color:MST}}>/100</span></div>
+          <div style={{fontSize:9,color:sc,marginTop:4,fontFamily:MN}}>{data.sentimentLabel}</div>
+        </div>
+      </div>
+    </div>
+    <SecHead label={`Key Trends · ${catLabel} · ${geoLabel}`}/>
+    {(data.trends||[]).map((t,i)=><BTCard key={i} t={t} i={i} geo={geoLabel} cat={catLabel}/>)}
+    <div style={{...s.g2,marginTop:18}}>
+      <div>
+        <SecHead label="Behaviour Shifts" col={T}/>
+        {(data.behaviourShifts||[]).map((sh,i)=><div key={i} style={{...s.card,padding:"12px 16px",marginBottom:2}}>
+          <div style={{...s.row,gap:8,marginBottom:5}}><div style={{width:6,height:6,borderRadius:"50%",background:T,flexShrink:0}}/><div style={{fontFamily:SF,fontSize:13,fontWeight:700,color:WHT}}>{sh.shift}</div></div>
+          <div style={{fontFamily:SF,fontSize:12,color:MST,lineHeight:1.7}}>{sh.detail}</div>
+        </div>)}
+      </div>
+      <div>
+        <SecHead label="White Space" col={G}/>
+        {(data.whiteSpace||[]).map((w,i)=><div key={i} style={{...s.card,padding:"12px 16px",marginBottom:2}}>
+          <div style={{...s.row,gap:8,marginBottom:5}}><div style={{width:6,height:6,background:G,flexShrink:0}}/><div style={{fontFamily:SF,fontSize:13,fontWeight:700,color:WHT}}>{w.opportunity}</div></div>
+          <div style={{fontFamily:SF,fontSize:12,color:MST,lineHeight:1.7}}>{w.detail}</div>
+        </div>)}
+      </div>
+    </div>
+    <div style={{...s.g2,marginTop:2}}>
+      <div style={{...s.card,padding:"16px 18px"}}><SecHead label={`2027 Outlook · ${geoLabel}`}/><div style={{fontFamily:SF,fontSize:12.5,color:CHK,lineHeight:1.8}}>{data.outlook2027}</div></div>
+      <div style={{...s.card,padding:"16px 18px"}}><SecHead label="Watch Signals" col={V}/>{(data.watchSignals||[]).map((ws,i)=><div key={i} style={{...s.row,gap:10,marginBottom:10}}><span style={{color:V,fontSize:12,flexShrink:0}}>◎</span><span style={{fontFamily:SF,fontSize:12,color:CHK,lineHeight:1.7}}>{ws}</span></div>)}</div>
+    </div>
+  </>;
+}
+
+// ── Search Intelligence ────────────────────────────────────────────────────────
+function SearchPage({geoLabels,catLabel,ran,loading,data,error}){
+  const [view,setView]=useState("google");
+  if(!ran&&!loading)return <Empty m={MODS[4]}/>;
+  if(loading)return <div style={{padding:"28px 0"}}>
+    <div style={{...s.row,gap:10,fontSize:11,color:MST,fontFamily:MN,marginBottom:8}}><Sp/>Fetching Google Trends · GDELT for search signals…</div>
+  </div>;
+  if(error)return <Err msg={error}/>;if(!data)return <Err msg="No data — retry."/>;
+  const gd=data.google||{},ad=data.ai||{},gtRaw=data._gtRaw||[];
+  return <>
+    <PH title="Search Intelligence" meta={`${catLabel} · ${geoLabels} · ${DL}`}/>
+    <SourceBadges sources={[
+      {name:"Google Trends",live:gtRaw.length>0,count:gtRaw.reduce((a,r)=>a+r.terms.length,0)+" terms"},
+      {name:"GDELT",live:data._gdelt?.length>0,count:data._gdelt?.length+" events"},
+    ]}/>
+    <div style={{...s.g2,marginBottom:20}}>
+      {[{id:"google",label:"🔍  Google Search Intent",sub:"Rising queries, breakout terms"},{id:"ai",label:"🤖  AI Search Intent",sub:"ChatGPT, Perplexity & Gemini"}].map(t=>(
+        <div key={t.id} onClick={()=>setView(t.id)} style={{padding:"14px 18px",cursor:"pointer",background:view===t.id?"rgba(79,195,247,.08)":CRD,border:`1px solid ${view===t.id?B:BDR}`}}>
+          <div style={{fontFamily:MN,fontSize:11,color:view===t.id?B:MST,fontWeight:view===t.id?700:400,marginBottom:4}}>{t.label}</div>
+          <div style={{fontFamily:SF,fontSize:11,color:"#505060"}}>{t.sub}</div>
+        </div>
+      ))}
+    </div>
+    {view==="google"&&<>
+      <div style={{...s.g3,marginBottom:2}}>
+        {[{h:"Climate",v:gd.climate,sub:gd.climateDetail},{h:"Volume",v:gd.volumeTrend,sub:gd.volumeContext},{h:"Intent",v:gd.intentType,sub:gd.intentDetail}].map((b,i)=>(
+          <div key={i} style={{...s.card,padding:"16px 18px"}}>
+            <div style={{...s.label,color:MST,marginBottom:8}}>{b.h}</div>
+            <div style={{fontFamily:SF,fontSize:14,fontWeight:700,color:WHT,marginBottom:6}}>{b.v}</div>
+            <div style={{fontFamily:SF,fontSize:11.5,color:MST,lineHeight:1.65}}>{b.sub}</div>
+          </div>
+        ))}
+      </div>
+      <SecHead label={`Rising Queries · ${geoLabels}`} col={B}/>
+      {(gd.risingQueries||[]).map((q,i)=>(
+        <div key={i} style={{...s.card,...s.anim(i),padding:"12px 16px",display:"flex",alignItems:"center",gap:16,marginBottom:2}}>
+          <div style={{fontSize:9,color:B,minWidth:22,fontFamily:MN,flexShrink:0}}>#{i+1}</div>
+          <div style={{flex:1}}>
+            <div style={{fontFamily:MN,fontSize:12,color:WHT,marginBottom:3}}>"{q.query}"</div>
+            <div style={{fontFamily:SF,fontSize:11.5,color:MST,lineHeight:1.6}}>{q.insight}</div>
+          </div>
+          <div style={{flexShrink:0,textAlign:"right"}}>
+            <div style={{fontSize:10,color:q.change>0?T:R,fontFamily:MN}}>{q.change>0?`▲ +${q.change}%`:`▼ ${Math.abs(q.change)}%`}</div>
+            <Tag col={MST}>{q.type}</Tag>
+          </div>
+        </div>
+      ))}
+      <div style={{...s.g2,marginTop:18}}>
+        <div><SecHead label="Breakout Topics" col={T}/>{(gd.breakoutTopics||[]).map((t,i)=><div key={i} style={{...s.card,padding:"12px 14px",marginBottom:2}}><div style={{...s.row,justifyContent:"space-between",marginBottom:4}}><div style={{fontFamily:SF,fontSize:13,fontWeight:700,color:WHT}}>{t.topic}</div><Tag col={T}>BREAKOUT</Tag></div><div style={{fontFamily:SF,fontSize:11.5,color:MST,lineHeight:1.6}}>{t.why}</div></div>)}</div>
+        <div><SecHead label="Declining Interest" col={R}/>{(gd.decliningTopics||[]).map((t,i)=><div key={i} style={{...s.card,padding:"12px 14px",marginBottom:2}}><div style={{...s.row,justifyContent:"space-between",marginBottom:4}}><div style={{fontFamily:SF,fontSize:13,fontWeight:700,color:WHT}}>{t.topic}</div><Tag col={R}>DECLINING</Tag></div><div style={{fontFamily:SF,fontSize:11.5,color:MST,lineHeight:1.6}}>{t.why}</div></div>)}</div>
+      </div>
+      {gd.strategicRead&&<div style={{...s.cardB,padding:"18px 20px",marginTop:2}}><SecHead label="Strategic Read"/><div style={{fontFamily:SF,fontSize:13,color:CHK,lineHeight:1.8,borderLeft:`2px solid ${G}`,paddingLeft:14}}>{gd.strategicRead}</div></div>}
+    </>}
+    {view==="ai"&&<>
+      <div style={{...s.card,border:`1px solid rgba(79,195,247,.25)`,padding:"16px 18px",marginBottom:2}}><SecHead label={`AI Search Landscape · ${catLabel}`} col={B}/><div style={{fontFamily:SF,fontSize:13,color:CHK,lineHeight:1.8}}>{ad.overview}</div></div>
+      <div style={{...s.g3,marginBottom:2}}>{(ad.platforms||[]).map((p,i)=><div key={i} style={{...s.card,padding:"14px 16px"}}>
+        <div style={{...s.row,justifyContent:"space-between",marginBottom:8}}><span style={{fontFamily:MN,fontSize:10,color:WHT,fontWeight:700}}>{p.name}</span><span style={{fontSize:9,color:B,fontFamily:MN}}>{p.share}%</span></div>
+        <Bar val={p.share} col={B}/><div style={{fontFamily:SF,fontSize:11,color:MST,lineHeight:1.5,marginBottom:6}}>{p.behaviour}</div><Tag col={B}>{p.queryType}</Tag>
+      </div>)}</div>
+      <SecHead label="Consumer Prompt Archetypes" col={B}/>
+      {(ad.promptArchetypes||[]).map((a,i)=><div key={i} style={{...s.card,...s.anim(i),padding:"12px 16px",marginBottom:2,display:"flex",gap:12,alignItems:"flex-start"}}>
+        <div style={{fontSize:18,flexShrink:0}}>{a.icon||"◎"}</div>
+        <div style={{flex:1}}>
+          <div style={{...s.row,justifyContent:"space-between",marginBottom:4}}><span style={{fontFamily:SF,fontSize:13,fontWeight:700,color:WHT}}>{a.archetype}</span><span style={{fontSize:8,color:MST,fontFamily:MN}}>{a.frequency}/mo</span></div>
+          <div style={{fontFamily:MN,fontSize:10,color:"#606075",marginBottom:4,fontStyle:"italic"}}>"{a.examplePrompt}"</div>
+          <div style={{fontFamily:SF,fontSize:11.5,color:MST,lineHeight:1.6}}>{a.insight}</div>
+        </div><Tag col={B}>{a.intent}</Tag>
+      </div>)}
+      <div style={{...s.g2,marginTop:2}}>
+        <div style={{...s.card,padding:"14px 16px"}}><SecHead label="AI vs Google Gap" col={V}/><div style={{fontFamily:SF,fontSize:12,color:CHK,lineHeight:1.8}}>{ad.vsGoogleGap}</div></div>
+        <div style={{...s.cardB,padding:"14px 16px"}}><SecHead label="Brand Implication"/><div style={{fontFamily:SF,fontSize:12,color:CHK,lineHeight:1.8}}>{ad.brandImplication}</div></div>
+      </div>
+    </>}
+  </>;
+}
+
+// ── Methodology ────────────────────────────────────────────────────────────────
+function MethodPage(){
+  const srcs=[["NewsAPI","newsapi.org","150K+ sources · APAC keyword search · real-time articles"],["GDELT","gdeltproject.org","1B+ news events · 15-min refresh · no auth required"],["Reddit","reddit.com","Community signals · 6 APAC subreddits · hot posts"],["Wikipedia","wikimedia.org","Top trending pages by country · daily · no auth"],["World Bank","worldbank.org","GDP + consumer expenditure · annual macro data"],["Google Trends","trends.google.com","Daily trending searches by market · real-time"]];
+  const steps=[["01","Multi-source Ingestion","6 APIs called in parallel per analysis run."],["02","Signal Fusion","All live data combined into structured Claude context."],["03","AI Synthesis","Editorial-grade intelligence anchored to real data."],["04","Horizon Classification","Now (0–6mo) · Emerging (6–24mo) · Futures (2–5yr)."],["05","Cultural Scoring","Forces scored using Wikipedia trending + World Bank macro."],["06","Analyst Layer","Outputs reviewed by Oryun Advisory analysts before delivery."]];
+  return <>
+    <PH title="Methodology" meta={`FORESIGHT OS · APAC v0.1 · ${DL}`}/>
+    <SecHead label="Live Data Sources · 6 Active"/>
+    <div style={{...s.card,padding:"4px 0",marginBottom:20}}>
+      {srcs.map(([name,domain,desc],i)=><div key={i} style={{display:"flex",gap:16,padding:"10px 16px",borderBottom:i<srcs.length-1?`1px solid rgba(201,168,76,.06)`:"none",alignItems:"flex-start"}}>
+        <div style={{...s.row,gap:5,minWidth:130}}><div style={{width:5,height:5,borderRadius:"50%",background:T,flexShrink:0}}/><div style={{fontFamily:MN,fontSize:9,color:T,fontWeight:700}}>{name}</div></div>
+        <div style={{fontFamily:MN,fontSize:7.5,color:MST,minWidth:100}}>{domain}</div>
+        <div style={{fontFamily:SF,fontSize:11,color:"#606070",lineHeight:1.5,flex:1}}>{desc}</div>
+      </div>)}
+    </div>
+    <SecHead label="Processing Pipeline"/>
+    <div style={{...s.g3,marginBottom:24}}>{steps.map(([n,t,b],i)=><div key={i} style={{...s.card,...s.anim(i),padding:"16px"}}>
+      <div style={{fontFamily:SF,fontSize:28,fontWeight:700,color:"rgba(201,168,76,.15)",lineHeight:1,marginBottom:8}}>{n}</div>
+      <div style={{fontFamily:SF,fontSize:12,fontWeight:700,color:WHT,marginBottom:6}}>{t}</div>
+      <div style={{fontFamily:SF,fontSize:11,color:MST,lineHeight:1.6}}>{b}</div>
+    </div>)}</div>
+    <div style={{paddingTop:14,borderTop:`1px solid ${BDR}`,display:"flex",justifyContent:"space-between",fontSize:9,color:"#454555",fontFamily:MN}}>
+      <span>FORESIGHT OS · APAC MVP v0.1 · Oryun Advisory</span><span>{DL} · {TL} SGT</span>
+    </div>
+  </>;
+}
+
+// ── Export Modal ───────────────────────────────────────────────────────────────
+function ExportModal({mod,st,geoLbls,catLbl,briLbl,idxLbl,onClose}){
+  const modLbl=MODS.find(m=>m.id===mod)?.label||mod;
+  const geoStr=mod==="index"?idxLbl:mod==="brief"?briLbl:geoLbls;
+  const data=st[mod]?.data;
+  const rows=Array.isArray(data)?data:[data].filter(Boolean);
+  const trs=rows.map(r=>Object.entries(r||{}).filter(([k])=>!k.startsWith("_")).map(([k,v])=>`<tr><td style="padding:6px 12px;border-bottom:1px solid #222;color:#80808E;font-size:11px">${k}</td><td style="padding:6px 12px;border-bottom:1px solid #222;color:#D0D0DC;font-size:12px;line-height:1.6">${typeof v==="object"?JSON.stringify(v):v}</td></tr>`).join("")).join("<tr><td colspan=2></td></tr>");
+  const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${modLbl} — Oryun Advisory</title><style>body{font-family:Georgia,serif;background:#080809;color:#D0D0DC;padding:48px;max-width:900px;margin:0 auto}h1{color:#C9A84C;font-size:28px;margin-bottom:4px}p{color:#80808E;font-size:12px;margin-bottom:32px;font-family:monospace}table{width:100%;border-collapse:collapse}.footer{margin-top:48px;padding-top:16px;border-top:1px solid #1a1a1a;font-family:monospace;font-size:9px;color:#333}</style></head><body><h1>${modLbl}</h1><p>${geoStr} · ${catLbl} · ${DL} · ${TL} SGT · Oryun FORESIGHT OS APAC</p><table>${trs}</table><div class="footer">FORESIGHT OS APAC · v0.1 · Oryun Advisory · Confidential</div></body></html>`;
+  const uri="data:text/html;charset=utf-8,"+encodeURIComponent(html);
+  return <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:999}} onClick={onClose}>
+    <div style={{background:"#0F0F12",border:"1px solid rgba(201,168,76,.28)",padding:"32px 36px",maxWidth:460,width:"90%"}} onClick={e=>e.stopPropagation()}>
+      <div style={{fontFamily:SF,fontSize:18,fontWeight:700,color:WHT,marginBottom:6}}>Export Report</div>
+      <div style={{fontFamily:MN,fontSize:9,color:MST,letterSpacing:".15em",marginBottom:24}}>{modLbl} · {geoStr} · {DL}</div>
+      <a href={uri} download={`Oryun_FOS_${modLbl.replace(/\s/g,"_")}_${DL}.html`} style={{display:"block",padding:"12px 0",background:G,color:BG,fontFamily:MN,fontSize:10,fontWeight:700,letterSpacing:".14em",textTransform:"uppercase",textAlign:"center",textDecoration:"none",marginBottom:8}}>↓ DOWNLOAD HTML REPORT</a>
+      <div style={{fontFamily:MN,fontSize:9,color:"#505060",textAlign:"center",marginBottom:20}}>Open in browser → File → Print → Save as PDF</div>
+      <button onClick={onClose} style={{width:"100%",padding:"8px 0",background:"transparent",border:"1px solid rgba(201,168,76,.2)",color:MST,fontFamily:MN,fontSize:9,letterSpacing:".12em",textTransform:"uppercase",cursor:"pointer"}}>CLOSE</button>
+    </div>
+  </div>;
+}
+
+// ── App ────────────────────────────────────────────────────────────────────────
+function App(){
+  const [mod,setMod]=useState("signals");
+  const [geos,setGeos]=useState(["sg","in"]);
+  const [cat,setCat]=useState("beauty");
+  const [idxGeo,setIdxGeo]=useState("sg");
+  const [briGeo,setBriGeo]=useState("sg");
+  const [showExp,setShowExp]=useState(false);
+  const [st,setSt]=useState({signals:{ran:false,loading:false,data:[],error:""},radar:{ran:false,loading:false,data:[],error:""},index:{ran:false,loading:false,data:[],error:""},brief:{ran:false,loading:false,data:null,error:""},search:{ran:false,loading:false,data:null,error:""}});
+
+  const upd=(m,p)=>setSt(prev=>({...prev,[m]:{...prev[m],...p}}));
+  const togGeo=id=>setGeos(prev=>prev.includes(id)?(prev.length>1?prev.filter(g=>g!==id):prev):[...prev,id]);
+  const geoLbls=GEOS.filter(g=>geos.includes(g.id)).map(g=>g.label).join(", ");
+  const idxLbl=GEOS.find(g=>g.id===idxGeo)?.label||idxGeo;
+  const briLbl=GEOS.find(g=>g.id===briGeo)?.label||briGeo;
+  const catLbl=CATS.find(c=>c.id===cat)?.label||cat;
+  const isSingle=mod==="index"||mod==="brief";
+  const isAnl=mod!=="method";
+  const ms=isAnl?(st[mod]||{}):{ran:true};
+  const activeGeo=mod==="index"?idxGeo:briGeo;
+  const canExp=isAnl&&st[mod]?.ran&&!st[mod]?.loading&&(Array.isArray(st[mod]?.data)?st[mod].data.length>0:st[mod]?.data!=null);
+
+  const run=async()=>{
+    const nil=mod==="brief"||mod==="search";
+    upd(mod,{ran:true,loading:true,data:nil?null:[],error:""});
+    try{
+      if(mod==="signals"){
+        const cq=cat==="all"?"consumer trends":catLbl;
+        const [newsRes,gdeltRes,redditRes]=await Promise.allSettled([fNews(geos,cq),fGDELT(cq,geoLbls),fReddit(geos)]);
+        const news=newsRes.status==="fulfilled"?newsRes.value:[];
+        const gdelt=gdeltRes.status==="fulfilled"?gdeltRes.value:[];
+        const reddit=redditRes.status==="fulfilled"?redditRes.value:[];
+        const hasLive=news.length>0||gdelt.length>0||reddit.length>0;
+        const ctx=[
+          news.length?`LIVE NEWS (NewsAPI):\n${news.map(({geo,items})=>`${geo}: ${items.map(a=>`"${a.t}" (${a.s}, ${a.d})`).join(" | ")}`).join("\n")}`:null,
+          gdelt.length?`LIVE EVENTS (GDELT):\n${gdelt.slice(0,8).map(a=>`"${a.t}" [${a.domain}] ${a.d}`).join("\n")}`:null,
+          reddit.length?`LIVE COMMUNITY SIGNALS (Reddit):\n${reddit.map(({geo,posts})=>`${geo}: ${posts.join(" | ")}`).join("\n")}`:null
+        ].filter(Boolean).join("\n\n");
+        const d=await aiJ("Return ONLY a valid JSON array. No markdown.",`8 trend signals for [${geoLbls}], ${cq}.${hasLive?`\nIMPORTANT — ground signals in this LIVE data:\n${ctx}\n`:""}\n[{"title":"","summary":"2-3 sentences","geo":"market","horizon":"now|emerging|futures","velocity":"high|medium|low","source":"publication","publishedAt":"date"}]\nName real brands and events.`,1800);
+        upd("signals",{loading:false,data:Array.isArray(d)?d:[],error:d?"":"Parse failed.",_live:{news,gdelt,reddit}});
+      }else if(mod==="radar"){
+        const cq=cat==="all"?"consumer trends":catLbl;
+        const [newsRes,gdeltRes]=await Promise.allSettled([fNews(geos,cq),fGDELT(cq,geoLbls)]);
+        const news=newsRes.status==="fulfilled"?newsRes.value:[];
+        const gdelt=gdeltRes.status==="fulfilled"?gdeltRes.value:[];
+        const hasLive=news.length>0||gdelt.length>0;
+        const ctx=hasLive?[news.length?`NEWS: ${news.map(({geo,items})=>`${geo}: ${items.slice(0,3).map(a=>a.t).join(" | ")}`).join("\n")}`:null,gdelt.length?`GDELT: ${gdelt.slice(0,6).map(a=>a.t).join(" | ")}`:null].filter(Boolean).join("\n"):"";
+        const d=await aiJ("Return ONLY a JSON array. No markdown.",`8 futures signals for [${geoLbls}], ${cq}.${hasLive?`\nGround in live data:\n${ctx}\n`:""}\n[{"title":"","description":"2 sentences","horizon":"now|emerging|futures","horizonLabel":"Now (0-6mo)|Emerging (6-24mo)|Futures (2-5yr)"}]\n2 now, 3 emerging, 3 futures.`);
+        upd("radar",{loading:false,data:Array.isArray(d)?d:[],error:d?"":"Parse failed.",_live:{news,gdelt}});
+      }else if(mod==="index"){
+        const [wikiRes,wbRes]=await Promise.allSettled([fWiki([idxGeo]),fWB(idxGeo)]);
+        const wiki=wikiRes.status==="fulfilled"?wikiRes.value:[];
+        const wb=wbRes.status==="fulfilled"?wbRes.value:null;
+        const hasLive=wiki.length>0||!!wb;
+        const ctx=[
+          wiki.length?`WIKIPEDIA TRENDING in ${idxLbl} (what people are reading right now):\n${wiki[0]?.pages?.join(", ")}`:null,
+          wb?`WORLD BANK MACRO (${wb.yr}): Consumer spending growth ${wb.cons}%, GDP growth ${wb.gdp}%`:null
+        ].filter(Boolean).join("\n");
+        const d=await aiJ("Return ONLY valid JSON array. No markdown.",`10 cultural forces for ${idxLbl}.${hasLive?`\nIMPORTANT — calibrate scores using this LIVE data:\n${ctx}\nScores should reflect what the live data reveals about cultural intensity.`:""}\n[{"name":"","score":72,"trend":4,"note":"4 words","description":"1-2 sentences"}]\nScore 0-100, trend ±15. Specific to ${idxLbl}.`,1800);
+        upd("index",{loading:false,data:Array.isArray(d)?d:[],error:d?"":"Parse failed.",_live:{wiki,wb}});
+      }else if(mod==="brief"){
+        const cq=cat==="all"?"consumer":catLbl;
+        const [newsRes,redditRes]=await Promise.allSettled([fNews([briGeo],cq),fReddit([briGeo])]);
+        const news=newsRes.status==="fulfilled"?newsRes.value:[];
+        const reddit=redditRes.status==="fulfilled"?redditRes.value:[];
+        const hasLive=news.length>0||reddit.length>0;
+        const ctx=[
+          news.length?`LIVE NEWS (NewsAPI):\n${news[0]?.items.map((a,i)=>`${i+1}. [${a.s}] "${a.t}" (${a.d})`).join("\n")}`:null,
+          reddit.length?`REDDIT COMMUNITY SIGNALS:\n${reddit[0]?.posts.join(" | ")}`:null
+        ].filter(Boolean).join("\n\n");
+        const raw=await ai("Return ONLY valid JSON. No markdown.",`Category Intelligence Brief for ${cq} in ${briLbl}.${hasLive?`\nGround pulse & trends in LIVE data:\n${ctx}\n`:""}\nKeys: pulse(3-4 sentences), maturity(nascent|growing|mainstream|saturated), sentimentScore(0-100), sentimentLabel, keyTension, trends(4x{name,summary,velocity,horizon,brandExample}), behaviourShifts(3x{shift,detail}), whiteSpace(3x{opportunity,detail}), outlook2027, watchSignals(3 strings).\nReal brands. Specific to ${briLbl}.`,2000);
+        const d=parseJ(raw);
+        upd("brief",{loading:false,data:d?{...d,_live:{news,reddit}}:null,error:d?"":"Parse failed."});
+      }else if(mod==="search"){
+        const cq=cat==="all"?"consumer":catLbl;
+        const [gtResults,gdeltRes]=await Promise.allSettled([Promise.all(geos.map(g=>fGTrends(g))),fGDELT(cq,geoLbls)]);
+        const rawGT=gtResults.status==="fulfilled"?gtResults.value:[];
+        const gdelt=gdeltRes.status==="fulfilled"?gdeltRes.value:[];
+        const gtData=geos.map((g,i)=>({geo:GEOS.find(x=>x.id===g)?.label||g,terms:rawGT[i]})).filter(r=>r.terms?.length>0);
+        const hasGT=gtData.length>0;
+        const gtCtx=hasGT?gtData.map(({geo,terms})=>`Google Trends ${geo}: ${terms.map(t=>`"${t.title}" (${t.traffic})`).join(", ")}`).join("\n"):"";
+        const gdeltCtx=gdelt.length?`GDELT news events: ${gdelt.slice(0,6).map(a=>a.t).join(" | ")}`:"";;
+        const raw=await ai("Return ONLY valid JSON. No markdown.",`Search Intelligence for ${cq} in ${geoLbls}.\n${hasGT?`LIVE Google Trends:\n${gtCtx}\n`:""}\n${gdeltCtx}\nReturn JSON: {"google":{"climate":"","climateDetail":"","volumeTrend":"","volumeContext":"","intentType":"","intentDetail":"","risingQueries":[6x{query,insight,change(int),type}],"breakoutTopics":[3x{topic,why}],"decliningTopics":[3x{topic,why}],"strategicRead":""},"ai":{"overview":"","platforms":[3x{name,share(int),behaviour,queryType}],"promptArchetypes":[5x{archetype,icon,examplePrompt,insight,intent,frequency}],"vsGoogleGap":"","brandImplication":""}}\n${hasGT?"Use real Google Trends data for risingQueries.":""}`,2500);
+        const d=parseJ(raw);
+        upd("search",{loading:false,data:d?{...d,_gtRaw:gtData,_gdelt:gdelt}:null,error:d?"":"Parse failed."});
+      }
+    }catch(e){upd(mod,{loading:false,error:"API error: "+e.message});}
+  };
+
+  const metaStr=mod==="index"?idxLbl:mod==="brief"?`${briLbl} · ${catLbl}`:`${geos.length} market${geos.length>1?"s":""} · ${catLbl}`;
+
+  return <div style={{display:"flex",height:"100vh",fontFamily:MN,background:BG,color:CHK,overflow:"hidden"}}>
+    <style>{`@keyframes fo-spin{to{transform:rotate(360deg)}}@keyframes fo-up{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}::-webkit-scrollbar{width:4px}::-webkit-scrollbar-track{background:${BG}}::-webkit-scrollbar-thumb{background:${BDB}}@keyframes fo-pulse{0%,100%{opacity:1}50%{opacity:.3}}`}</style>
+    {showExp&&<ExportModal mod={mod} st={st} geoLbls={geoLbls} catLbl={catLbl} briLbl={briLbl} idxLbl={idxLbl} onClose={()=>setShowExp(false)}/>}
+
+    <aside style={{width:210,background:SRF,borderRight:`1px solid ${BDR}`,display:"flex",flexDirection:"column",flexShrink:0,overflow:"hidden"}}>
+      <div style={{padding:"18px 16px 14px",borderBottom:`1px solid ${BDR}`}}>
+        <div style={{fontFamily:SF,fontSize:20,fontWeight:700,color:WHT}}>Oryun</div>
+        <div style={{...s.label,color:G,marginTop:2}}>Advisory · APAC</div>
+        <div style={{...s.label,color:"#454555",marginTop:8,paddingTop:8,borderTop:`1px solid ${BDR}`}}>FORESIGHT OS · v0.1</div>
+      </div>
+      <div style={{overflowY:"auto",flex:1}}>
+        <div style={{...s.label,color:"#555565",padding:"14px 14px 8px"}}>APAC Markets</div>
+        {GEOS.map(g=>{
+          const act=isSingle?activeGeo===g.id:geos.includes(g.id);
+          const onClick=mod==="index"?()=>{setIdxGeo(g.id);upd("index",{ran:false,data:[],error:""})}:mod==="brief"?()=>{setBriGeo(g.id);upd("brief",{ran:false,data:null,error:""})}:()=>togGeo(g.id);
+          return <div key={g.id} onClick={onClick} style={{...s.row,gap:9,padding:"7px 14px",cursor:"pointer",fontSize:11,color:act?CHK:"#555565"}}>
+            {isSingle
+              ?<div style={{width:11,height:11,borderRadius:"50%",border:`1px solid ${act?G:"#404050"}`,flexShrink:0,...s.row,justifyContent:"center"}}>{act&&<div style={{width:5,height:5,borderRadius:"50%",background:G}}/>}</div>
+              :<div style={{width:11,height:11,border:`1px solid ${act?G:"#404050"}`,background:act?G:"transparent",flexShrink:0,...s.row,justifyContent:"center"}}>{act&&<div style={{width:5,height:5,background:BG}}/>}</div>
+            }
+            {g.flag} {g.label}
+          </div>;
+        })}
+        {mod!=="index"&&<>
+          <div style={{height:1,background:BDR,margin:"10px 0"}}/>
+          <div style={{...s.label,color:"#555565",padding:"6px 14px 8px"}}>Category</div>
+          {CATS.map(c=><div key={c.id} onClick={()=>setCat(c.id)} style={{...s.row,gap:9,padding:"7px 14px",cursor:"pointer",fontSize:11,color:cat===c.id?G:"#555565",background:cat===c.id?"rgba(201,168,76,.07)":"transparent",borderLeft:`2px solid ${cat===c.id?G:"transparent"}`}}>
+            <div style={{width:7,height:7,borderRadius:"50%",background:cat===c.id?G:"#404050",flexShrink:0}}/>
+            {c.label}
+          </div>)}
+        </>}
+      </div>
+      <div style={{borderTop:`1px solid ${BDR}`,padding:14,flexShrink:0}}>
+        {isAnl&&<button onClick={run} disabled={ms.loading} style={{width:"100%",padding:"10px 0",background:ms.loading?"#2a2a30":G,color:ms.loading?MST:BG,border:"none",cursor:ms.loading?"not-allowed":"pointer",fontFamily:MN,fontSize:10,fontWeight:700,letterSpacing:".14em",textTransform:"uppercase",marginBottom:10}}>{ms.loading?"RUNNING…":"RUN ANALYSIS"}</button>}
+        <div style={{...s.row,gap:6,fontSize:9,color:"#555565"}}>
+          <div style={{width:6,height:6,borderRadius:"50%",background:T,boxShadow:`0 0 6px ${T}`,animation:"fo-pulse 2s infinite"}}/>
+          6 live sources · APAC · {DL}
+        </div>
+      </div>
+    </aside>
+
+    <main style={{flex:1,...s.col,overflow:"hidden"}}>
+      <div style={{background:SRF,borderBottom:`1px solid ${BDR}`,padding:"0 24px",...s.row,justifyContent:"space-between",height:50,flexShrink:0}}>
+        <div style={{fontFamily:SF,fontSize:17,fontWeight:700,color:WHT}}>FORESIGHT OS <span style={{...s.label,color:G,fontSize:8}}>APAC</span></div>
+        <div style={{...s.row,gap:12,fontSize:9,color:MST,fontFamily:MN}}>
+          <span>{metaStr}</span><span style={{color:"#333340"}}>|</span>
+          <span style={{color:G}}>{DL}</span><span style={{color:"#555565"}}>{TL} SGT</span>
+          {canExp&&<button onClick={()=>setShowExp(true)} style={{padding:"5px 12px",background:"transparent",border:`1px solid ${BDB}`,color:G,fontFamily:MN,fontSize:9,letterSpacing:".12em",textTransform:"uppercase",cursor:"pointer"}}>↓ EXPORT</button>}
+        </div>
+      </div>
+      <div style={{background:SRF,borderBottom:`1px solid ${BDR}`,padding:"0 20px",...s.row,flexShrink:0}}>
+        {MODS.map(m=>{const a=mod===m.id;return <div key={m.id} onClick={()=>setMod(m.id)} style={{...s.row,gap:6,padding:"0 14px",height:44,cursor:"pointer",fontSize:11,color:a?G:MST,borderBottom:a?`2px solid ${G}`:"2px solid transparent",background:a?"rgba(201,168,76,.06)":"transparent",marginBottom:-1,whiteSpace:"nowrap"}}>
+          <span style={{opacity:a?1:.6}}>{m.icon}</span>{m.label}
+        </div>;})}
+      </div>
+      <div style={{flex:1,overflowY:"auto",padding:"24px 28px"}}>
+        {mod==="signals"&&<SigPage   geoLabels={geoLbls} {...st.signals}/>}
+        {mod==="radar"  &&<RadarPage geoLabels={geoLbls} {...st.radar}/>}
+        {mod==="index"  &&<IdxPage   geoLabels={idxLbl}  {...st.index}/>}
+        {mod==="brief"  &&<BriefPage geoLabel={briLbl} catLabel={catLbl} {...st.brief}/>}
+        {mod==="search" &&<SearchPage geoLabels={geoLbls} catLabel={catLbl} {...st.search}/>}
+        {mod==="method" &&<MethodPage/>}
+      </div>
+    </main>
+  </div>;
+}
+
+function KeyGate({onUnlock}){
+  const [akey,setAkey]=useState("");
+  const [nkey,setNkey]=useState("");
+  const [err,setErr]=useState("");
+  const go=()=>{
+    if(!akey.trim().startsWith("sk-ant-")){setErr("Must start with sk-ant-");return;}
+    window._AKEY=akey.trim();
+    window._NKEY=nkey.trim();
+    sessionStorage.setItem("_fos_a",akey.trim());
+    if(nkey.trim())sessionStorage.setItem("_fos_n",nkey.trim());
+    onUnlock();
+  };
+  const inp={width:"100%",background:"#0a0a0e",border:"1px solid rgba(201,168,76,.28)",color:"#F0F0F5",fontFamily:"'IBM Plex Mono',Consolas,monospace",fontSize:12,padding:"10px 14px",outline:"none",marginBottom:6};
+  return React.createElement("div",{style:{display:"flex",height:"100vh",alignItems:"center",justifyContent:"center",background:"#080809",fontFamily:"'IBM Plex Mono',Consolas,monospace"}},
+    React.createElement("div",{style:{width:440,padding:"44px 48px",background:"#0F0F12",border:"1px solid rgba(201,168,76,.28)"}},
+      React.createElement("div",{style:{fontFamily:"Georgia,serif",fontSize:26,fontWeight:700,color:"#F0F0F5",marginBottom:3}},"Oryun"),
+      React.createElement("div",{style:{fontSize:8,letterSpacing:".2em",textTransform:"uppercase",color:"#C9A84C",marginBottom:36}},"FORESIGHT OS · APAC"),
+      React.createElement("div",{style:{fontSize:8,letterSpacing:".15em",textTransform:"uppercase",color:"#80808E",marginBottom:8}},
+        "Anthropic API Key ",React.createElement("span",{style:{color:"#E05C3A"}},"*required")),
+      React.createElement("input",{type:"password",value:akey,onChange:e=>setAkey(e.target.value),onKeyDown:e=>e.key==="Enter"&&go(),placeholder:"sk-ant-api03-…",style:{...inp,borderColor:err?"#E05C3A":"rgba(201,168,76,.28)"}}),
+      err&&React.createElement("div",{style:{fontSize:9,color:"#E05C3A",marginBottom:8}},err),
+      React.createElement("div",{style:{fontSize:9,color:"#404050",marginBottom:20,lineHeight:1.7}},
+        "Used directly in your browser · never sent to any third party · get a key at ",
+        React.createElement("span",{style:{color:"#C9A84C"}},"console.anthropic.com")),
+      React.createElement("div",{style:{fontSize:8,letterSpacing:".15em",textTransform:"uppercase",color:"#80808E",marginBottom:8}},
+        "NewsAPI Key ",React.createElement("span",{style:{color:"#404050"}},"optional · enables live news")),
+      React.createElement("input",{type:"password",value:nkey,onChange:e=>setNkey(e.target.value),placeholder:"Leave blank for AI synthesis only",style:inp}),
+      React.createElement("div",{style:{fontSize:9,color:"#404050",marginBottom:28,lineHeight:1.7}},
+        "Free tier at ",React.createElement("span",{style:{color:"#C9A84C"}},"newsapi.org")," · 100 req/day"),
+      React.createElement("button",{onClick:go,style:{width:"100%",padding:"12px 0",background:"#C9A84C",color:"#080809",border:"none",cursor:"pointer",fontFamily:"'IBM Plex Mono',Consolas,monospace",fontSize:10,fontWeight:700,letterSpacing:".14em",textTransform:"uppercase"}},
+        "ENTER FORESIGHT OS →")
+    )
+  );
+}
+
+function Root(){
+  const [ready,setReady]=useState(()=>{
+    const k=sessionStorage.getItem("_fos_a");
+    if(k){window._AKEY=k;window._NKEY=sessionStorage.getItem("_fos_n")||"";return true;}
+    return false;
+  });
+  if(!ready)return React.createElement(KeyGate,{onUnlock:()=>setReady(true)});
+  return React.createElement(App,null);
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(Root,null));
+</script>
+</body>
+</html>
